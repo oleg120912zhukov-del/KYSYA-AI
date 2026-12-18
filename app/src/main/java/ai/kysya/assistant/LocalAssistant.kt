@@ -13,6 +13,19 @@ import java.util.Locale
  * Он не отправляет сообщения или данные на сервер.
  */
 object LocalAssistant {
+    fun isDeviceCommand(raw: String): Boolean {
+        val text = raw.trim().lowercase(Locale("ru", "RU"))
+        return text.contains("который час") || text == "время" || text.contains("скажи время") ||
+            text.contains("какое сегодня число") || text == "дата" || text.contains("сегодняшняя дата") ||
+            text.contains("настройки wi") || text.contains("настройки вай") || text.contains("вайфай") ||
+            text.contains("bluetooth") || text.contains("блютуз") ||
+            text.contains("настройки телефона") || text == "открой настройки" ||
+            text.contains("будильник") || text.contains("таймер") ||
+            text.contains("позвони") || text.contains("набери номер") ||
+            text.contains("открой телефон") || text.contains("номеронабиратель") ||
+            text.contains("открой камеру") || text == "камера"
+    }
+
     fun respond(context: Context, raw: String): String {
         val text = raw.trim().lowercase(Locale("ru", "RU"))
         return try {
