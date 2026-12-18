@@ -53,12 +53,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             KysyaScreen(
                 onSend = { message, speak -> handleMessage(message, speak) },
                 onDownloadModel = {
-                    if (LocalModelManager.isDownloaded(this)) "Модель уже загружена."
-                    else {
-                        LocalModelManager.startDownload(this)
-                        "Загрузка Qwen началась. Файл около 491 МБ; следи за уведомлением Android."
-                    }
+                    val id = LocalModelManager.startDownload(this)
+                    if (id == -1L) LocalModelManager.currentStatus(this)
+                    else "Загрузка Qwen началась. Прогресс можно проверить кнопкой ниже."
                 },
+                onCheckModelStatus = { LocalModelManager.currentStatus(this) },
                 onMic = { callback ->
                     onRecognized = callback
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -132,6 +131,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 private fun KysyaScreen(
     onSend: (String, Boolean) -> String,
     onDownloadModel: () -> String,
+    onCheckModelStatus: () -> String,
     onMic: ((String) -> Unit) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
@@ -173,12 +173,16 @@ private fun KysyaScreen(
             Spacer(Modifier.height(12.dp))
             var modelNotice by remember { mutableStateOf("") }
             OutlinedButton(
-                onClick = {
-                    modelNotice = onDownloadModel()
-                },
+                onClick = { modelNotice = onDownloadModel() },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Скачать локальную модель Qwen · ~491 МБ")
+            }
+            OutlinedButton(
+                onClick = { modelNotice = onCheckModelStatus() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Проверить загрузку модели")
             }
             if (modelNotice.isNotBlank()) {
                 Text(modelNotice, color = Color(0xFFB6B1C9), style = MaterialTheme.typography.bodySmall)
