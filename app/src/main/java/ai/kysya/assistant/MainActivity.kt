@@ -30,6 +30,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.arm.aichat.AiChat
+import com.arm.aichat.InferenceEngine
+import com.arm.aichat.isModelLoaded
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private data class ChatMessage(val text: String, val fromUser: Boolean)
@@ -38,6 +45,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var onRecognized: ((String) -> Unit)? = null
+    private var inferenceEngine: InferenceEngine? = null
 
     private val micPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -51,7 +59,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         setContent {
             KysyaScreen(
-                onSend = { message, speak -> handleMessage(message, speak) },
+                onSend = { message, speak, complete -> handleMessage(message, speak, complete) },
                 onDownloadModel = {
                     val id = LocalModelManager.startDownload(this)
                     if (id == -1L) LocalModelManager.currentStatus(this)
@@ -68,6 +76,59 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     }
                 }
             )
+        }
+    }
+
+    private fun handleMessage(message: String, speak: Boolean, onResult: (String) -> Unit) {
+        if (message.isBlank()) return
+
+        if (LocalAssistant.isDeviceCommand(message)) {
+            val answer = LocalAssistant.respond(this, message)
+            if (speak) tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "kysya_reply")
+            onResult(answer)
+            return
+        }
+
+        if (!LocalModelManager.isDownloaded(this)) {
+            onResult("Сначала загрузи локальную модель Qwen кнопкой вверху. После загрузки я смогу отвечать на обычные вопросы.")
+            return
+        }
+
+        lifecycleScope.launch {
+            try {
+                val engine = inferenceEngine ?: AiChat.getInferenceEngine(applicationContext).also {
+                    inferenceEngine = it
+                }
+
+                val initialState = engine.state.first {
+                    it !is InferenceEngine.State.Uninitialized &&
+                        it !is InferenceEngine.State.Initializing
+                }
+                if (initialState is InferenceEngine.State.Error) {
+                    throw initialState.exception
+                }
+
+                if (!engine.state.value.isModelLoaded) {
+                    engine.loadModel(LocalModelManager.modelFile(this@MainActivity).absolutePath)
+                    engine.setSystemPrompt(
+                        "Ты KYSYA AI — полезный русскоязычный помощник. Отвечай ясно, спокойно и по делу. " +
+                            "Если не знаешь ответ, честно скажи об этом. Не утверждай, что выполнил действие на телефоне, " +
+                            "если оно не было запущено отдельной безопасной командой."
+                    )
+                }
+
+                val answer = StringBuilder()
+                engine.sendUserPrompt(message, predictLength = 256).collect { token ->
+                    answer.append(token)
+                }
+                val finalAnswer = answer.toString().trim().ifBlank {
+                    "Модель не вернула текст. Попробуй сформулировать вопрос иначе."
+                }
+                if (speak) tts?.speak(finalAnswer, TextToSpeech.QUEUE_FLUSH, null, "kysya_reply")
+                onResult(finalAnswer)
+            } catch (error: Exception) {
+                onResult("Не удалось запустить локальную модель: ${error.message ?: "неизвестная ошибка"}. Проверь файл модели и перезапусти приложение.")
+            }
         }
     }
 
@@ -106,16 +167,6 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         recognizer?.startListening(intent)
     }
 
-    private fun handleMessage(message: String, speak: Boolean): String {
-        if (message.isBlank()) return ""
-        val answer = LocalAssistant.respond(this, message)
-        if (speak) {
-            tts?.language = Locale("ru", "RU")
-            tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "kysya_reply")
-        }
-        return answer
-    }
-
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) tts?.language = Locale("ru", "RU")
     }
@@ -123,13 +174,18 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         recognizer?.destroy()
         tts?.shutdown()
+        try {
+            inferenceEngine?.destroy()
+        } catch (_: Exception) {
+            // Native resources are released by the operating system if shutdown is interrupted.
+        }
         super.onDestroy()
     }
 }
 
 @Composable
 private fun KysyaScreen(
-    onSend: (String, Boolean) -> String,
+    onSend: (String, Boolean, (String) -> Unit) -> Unit,
     onDownloadModel: () -> String,
     onCheckModelStatus: () -> String,
     onMic: ((String) -> Unit) -> Unit
@@ -138,7 +194,13 @@ private fun KysyaScreen(
     var voiceReply by remember { mutableStateOf(true) }
     var listening by remember { mutableStateOf(false) }
     val messages = remember {
-        mutableStateListOf(ChatMessage("Привет! Я KYSYA AI. Сейчас работаю офлайн: отвечаю на простые вопросы и выполняю безопасные команды Android. Локальную языковую модель подключим следующим этапом.", false))
+        mutableStateListOf(
+            ChatMessage(
+                "Привет! Я KYSYA AI. После загрузки Qwen смогу отвечать на вопросы прямо на устройстве. " +
+                    "Команды Android выполняются отдельно и только после твоего запроса.",
+                false
+            )
+        )
     }
 
     MaterialTheme(
@@ -162,10 +224,10 @@ private fun KysyaScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("KYSYA AI", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("Твой офлайн-помощник · версия 0.2", color = Color(0xFFB6B1C9), style = MaterialTheme.typography.bodySmall)
+                    Text("Локальная нейросеть · версия 0.5", color = Color(0xFFB6B1C9), style = MaterialTheme.typography.bodySmall)
                 }
                 Surface(color = Color(0xFF193D35), shape = RoundedCornerShape(50)) {
-                    Text("OFFLINE", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    Text("ON-DEVICE", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         color = Color(0xFF8BE0B7), style = MaterialTheme.typography.labelSmall)
                 }
             }
@@ -220,7 +282,7 @@ private fun KysyaScreen(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Напиши команду…") },
+                    placeholder = { Text("Напиши вопрос…") },
                     shape = RoundedCornerShape(18.dp),
                     singleLine = true
                 )
@@ -231,7 +293,11 @@ private fun KysyaScreen(
                             listening = false
                             if (spoken.isNotBlank()) {
                                 messages.add(ChatMessage(spoken, true))
-                                messages.add(ChatMessage(onSend(spoken, voiceReply), false))
+                                messages.add(ChatMessage("Обрабатываю…", false))
+                                val replyIndex = messages.lastIndex
+                                onSend(spoken, voiceReply) { reply ->
+                                    messages[replyIndex] = ChatMessage(reply, false)
+                                }
                             }
                         }
                         listening = true
@@ -244,7 +310,11 @@ private fun KysyaScreen(
                         val sent = input.trim()
                         if (sent.isNotEmpty()) {
                             messages.add(ChatMessage(sent, true))
-                            messages.add(ChatMessage(onSend(sent, voiceReply), false))
+                            messages.add(ChatMessage("Обрабатываю…", false))
+                            val replyIndex = messages.lastIndex
+                            onSend(sent, voiceReply) { reply ->
+                                messages[replyIndex] = ChatMessage(reply, false)
+                            }
                             input = ""
                         }
                     },
@@ -253,7 +323,7 @@ private fun KysyaScreen(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                if (listening) "Слушаю…" else "Без облака и платных API · базовые команды выполняются на устройстве.",
+                if (listening) "Слушаю…" else "Генерация ответов на устройстве · без облачных API.",
                 color = Color(0xFF9691A8),
                 style = MaterialTheme.typography.labelSmall
             )
