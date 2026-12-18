@@ -52,7 +52,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         setContent {
             KysyaScreen(
                 onSend = { message, speak -> handleMessage(message, speak) },
-                onDownloadModel = { LocalModelManager.startDownload(this) },
+                onDownloadModel = {
+                    if (LocalModelManager.isDownloaded(this)) "Модель уже загружена."
+                    else {
+                        LocalModelManager.startDownload(this)
+                        "Загрузка Qwen началась. Файл около 491 МБ; следи за уведомлением Android."
+                    }
+                },
                 onMic = { callback ->
                     onRecognized = callback
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -125,7 +131,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 @Composable
 private fun KysyaScreen(
     onSend: (String, Boolean) -> String,
-    onDownloadModel: () -> Long,
+    onDownloadModel: () -> String,
     onMic: ((String) -> Unit) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
@@ -168,12 +174,7 @@ private fun KysyaScreen(
             var modelNotice by remember { mutableStateOf("") }
             OutlinedButton(
                 onClick = {
-                    modelNotice = if (LocalModelManager.isDownloaded(/* app context is supplied by callback only after download */ android.app.Application())) {
-                        "Модель уже загружена."
-                    } else {
-                        onDownloadModel()
-                        "Загрузка Qwen началась. Файл около 491 МБ; следи за уведомлением Android."
-                    }
+                    modelNotice = onDownloadModel()
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
