@@ -109,7 +109,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
 
                 if (!engine.state.value.isModelLoaded) {
-                    engine.loadModel(LocalModelManager.modelFile(this@MainActivity).absolutePath)
+                    val privateModelFile = LocalModelManager.prepareModelFile(this@MainActivity)
+                    engine.loadModel(privateModelFile.absolutePath)
                     engine.setSystemPrompt(
                         "Ты KYSYA AI — полезный русскоязычный помощник. Отвечай ясно, спокойно и по делу. " +
                             "Если не знаешь ответ, честно скажи об этом. Не утверждай, что выполнил действие на телефоне, " +
