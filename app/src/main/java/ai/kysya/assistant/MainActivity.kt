@@ -127,7 +127,16 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 if (speak) tts?.speak(finalAnswer, TextToSpeech.QUEUE_FLUSH, null, "kysya_reply")
                 onResult(finalAnswer)
             } catch (error: Exception) {
-                onResult("Не удалось запустить локальную модель: ${error.message ?: "неизвестная ошибка"}. Проверь файл модели и перезапусти приложение.")
+                val cause = error.cause
+                val details = buildString {
+                    append(error::class.java.simpleName)
+                    error.message?.takeIf { it.isNotBlank() }?.let { append(": ").append(it) }
+                    if (cause != null) {
+                        append(" | Причина: ").append(cause::class.java.simpleName)
+                        cause.message?.takeIf { it.isNotBlank() }?.let { append(": ").append(it) }
+                    }
+                }
+                onResult("Ошибка запуска локальной модели: $details. Файл: ${LocalModelManager.modelFile(this@MainActivity).length()} байт. Пришли этот текст.")
             }
         }
     }
