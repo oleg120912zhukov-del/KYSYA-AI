@@ -42,7 +42,7 @@ object LocalModelManager {
     }
 
     fun currentStatus(context: Context): String {
-        if (isDownloaded(context)) return "Модель загружена. Подключение движка ИИ — следующий этап."
+        if (isDownloaded(context)) return "Модель загружена. Движок подключается при первом сообщении в чате."
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val cursor = manager.query(DownloadManager.Query())
         cursor.use {
