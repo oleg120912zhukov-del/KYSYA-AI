@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         setContent {
             KysyaScreen(
                 onSend = { message, speak -> handleMessage(message, speak) },
+                onDownloadModel = { LocalModelManager.startDownload(this) },
                 onMic = { callback ->
                     onRecognized = callback
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 @Composable
 private fun KysyaScreen(
     onSend: (String, Boolean) -> String,
+    onDownloadModel: () -> Long,
     onMic: ((String) -> Unit) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
@@ -162,7 +164,25 @@ private fun KysyaScreen(
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
+            var modelNotice by remember { mutableStateOf("") }
+            OutlinedButton(
+                onClick = {
+                    modelNotice = if (LocalModelManager.isDownloaded(/* app context is supplied by callback only after download */ android.app.Application())) {
+                        "Модель уже загружена."
+                    } else {
+                        onDownloadModel()
+                        "Загрузка Qwen началась. Файл около 491 МБ; следи за уведомлением Android."
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Скачать локальную модель Qwen · ~491 МБ")
+            }
+            if (modelNotice.isNotBlank()) {
+                Text(modelNotice, color = Color(0xFFB6B1C9), style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(8.dp))
             Text("Диалог", color = Color.White, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(10.dp))
 
