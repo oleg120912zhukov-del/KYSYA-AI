@@ -149,10 +149,10 @@ private fun KysyaScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("KYSYA AI", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("Твой Android-помощник · версия 0.1", color = Color(0xFFB6B1C9), style = MaterialTheme.typography.bodySmall)
+                    Text("Твой офлайн-помощник · версия 0.2", color = Color(0xFFB6B1C9), style = MaterialTheme.typography.bodySmall)
                 }
                 Surface(color = Color(0xFF193D35), shape = RoundedCornerShape(50)) {
-                    Text("ONLINE UI", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    Text("OFFLINE", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         color = Color(0xFF8BE0B7), style = MaterialTheme.typography.labelSmall)
                 }
             }
@@ -223,7 +223,7 @@ private fun KysyaScreen(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                if (listening) "Слушаю…" else "Голосовой ввод требует разрешения на микрофон.",
+                if (listening) "Слушаю…" else "Без облака и платных API · базовые команды выполняются на устройстве.",
                 color = Color(0xFF9691A8),
                 style = MaterialTheme.typography.labelSmall
             )
