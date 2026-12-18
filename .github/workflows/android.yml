@@ -17,8 +17,12 @@ jobs:
 
       - name: Checkout pinned llama.cpp
         run: |
-          git clone https://github.com/ggml-org/llama.cpp.git llama.cpp
-          git -C llama.cpp checkout a537382b2dbc91d3b8bb15c33c0b0b813299b0e0
+          git init llama.cpp
+          git -C llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C llama.cpp fetch --depth 1 origin a537382b2dbc91d3b8bb15c33c0b0b813299b0e0
+          git -C llama.cpp checkout --detach FETCH_HEAD
+          sed -i 's/DEFAULT_CONTEXT_SIZE    = 8192/DEFAULT_CONTEXT_SIZE    = 2048/' llama.cpp/examples/llama.android/lib/src/main/cpp/ai_chat.cpp
+          grep -q 'DEFAULT_CONTEXT_SIZE    = 2048' llama.cpp/examples/llama.android/lib/src/main/cpp/ai_chat.cpp
 
       - name: Configure llama.cpp Android library
         run: |
