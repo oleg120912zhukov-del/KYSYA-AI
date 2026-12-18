@@ -25,6 +25,8 @@ jobs:
           grep -q 'DEFAULT_CONTEXT_SIZE    = 2048' llama.cpp/examples/llama.android/lib/src/main/cpp/ai_chat.cpp
           sed -i 's/return __android_log_is_loggable(prio, LOG_TAG, LOG_MIN_LEVEL);/return 1; \/\/ API-compatible logging fallback/' llama.cpp/examples/llama.android/lib/src/main/cpp/logging.h
           grep -q 'API-compatible logging fallback' llama.cpp/examples/llama.android/lib/src/main/cpp/logging.h
+          sed -i '/llama_model_params model_params = llama_model_default_params();/a\    model_params.use_mmap = false; // Android app-specific external storage compatibility' llama.cpp/examples/llama.android/lib/src/main/cpp/ai_chat.cpp
+          grep -q 'model_params.use_mmap = false' llama.cpp/examples/llama.android/lib/src/main/cpp/ai_chat.cpp
 
       - name: Configure llama.cpp Android library
         run: |
