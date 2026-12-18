@@ -23,6 +23,8 @@ jobs:
           git -C llama.cpp checkout --detach FETCH_HEAD
           sed -i 's/DEFAULT_CONTEXT_SIZE    = 8192/DEFAULT_CONTEXT_SIZE    = 2048/' llama.cpp/examples/llama.android/lib/src/main/cpp/ai_chat.cpp
           grep -q 'DEFAULT_CONTEXT_SIZE    = 2048' llama.cpp/examples/llama.android/lib/src/main/cpp/ai_chat.cpp
+          sed -i 's/return __android_log_is_loggable(prio, LOG_TAG, LOG_MIN_LEVEL);/return 1; \/\/ API-compatible logging fallback/' llama.cpp/examples/llama.android/lib/src/main/cpp/logging.h
+          grep -q 'API-compatible logging fallback' llama.cpp/examples/llama.android/lib/src/main/cpp/logging.h
 
       - name: Configure llama.cpp Android library
         run: |
