@@ -5,22 +5,52 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
- * User-controlled downloader for the optional Qwen GGUF model.
- * This class downloads the model only; inference is not implemented yet.
+ * Downloads Qwen and keeps the inference copy in Android's private internal storage.
+ * Existing downloads in app-specific external storage are migrated without downloading again.
  */
 object LocalModelManager {
     const val FILE_NAME = "qwen2.5-0.5b-instruct-q4_k_m.gguf"
     private const val MODEL_URL =
         "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
     private const val DOWNLOAD_TITLE = "KYSYA AI — языковая модель"
+    private const val MIN_MODEL_SIZE = 400_000_000L
 
-    fun modelFile(context: Context): File =
+    private fun externalModelFile(context: Context): File =
         File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), FILE_NAME)
 
-    fun isDownloaded(context: Context): Boolean =
-        modelFile(context).let { it.exists() && it.length() > 400_000_000L }
+    fun modelFile(context: Context): File =
+        File(File(context.filesDir, "models"), FILE_NAME)
+
+    fun isDownloaded(context: Context): Boolean {
+        val privateFile = modelFile(context)
+        val externalFile = externalModelFile(context)
+        return (privateFile.exists() && privateFile.length() > MIN_MODEL_SIZE) ||
+            (externalFile.exists() && externalFile.length() > MIN_MODEL_SIZE)
+    }
+
+    suspend fun prepareModelFile(context: Context): File = withContext(Dispatchers.IO) {
+        val target = modelFile(context)
+        if (target.exists() && target.length() > MIN_MODEL_SIZE) return@withContext target
+
+        val source = externalModelFile(context)
+        require(source.exists() && source.length() > MIN_MODEL_SIZE) {
+            "Файл Qwen не найден или загружен не полностью."
+        }
+
+        target.parentFile?.mkdirs()
+        val temporary = File(target.parentFile, "$FILE_NAME.copying")
+        source.inputStream().buffered().use { input ->
+            temporary.outputStream().buffered().use { output -> input.copyTo(output) }
+        }
+        check(temporary.length() == source.length()) { "Копия модели получилась неполной." }
+        if (target.exists()) target.delete()
+        check(temporary.renameTo(target)) { "Не удалось сохранить модель во внутреннюю память." }
+        target
+    }
 
     fun startDownload(context: Context): Long {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -42,7 +72,15 @@ object LocalModelManager {
     }
 
     fun currentStatus(context: Context): String {
-        if (isDownloaded(context)) return "Модель загружена. Движок подключается при первом сообщении в чате."
+        val privateFile = modelFile(context)
+        if (privateFile.exists() && privateFile.length() > MIN_MODEL_SIZE) {
+            return "Модель загружена во внутреннюю память. Движок подключается при первом сообщении."
+        }
+        val externalFile = externalModelFile(context)
+        if (externalFile.exists() && externalFile.length() > MIN_MODEL_SIZE) {
+            return "Модель загружена. При первом запуске она будет подготовлена во внутренней памяти."
+        }
+
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val cursor = manager.query(DownloadManager.Query())
         cursor.use {
