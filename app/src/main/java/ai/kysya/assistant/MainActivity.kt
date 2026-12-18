@@ -95,13 +95,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         recognizer?.startListening(intent)
     }
 
-    private fun handleMessage(message: String, speak: Boolean) {
-        if (message.isBlank()) return
-        val answer = "Я получила команду: «$message». Голосовой интерфейс работает. Облачный ИИ будет подключён на следующем этапе."
+    private fun handleMessage(message: String, speak: Boolean): String {
+        if (message.isBlank()) return ""
+        val answer = LocalAssistant.respond(this, message)
         if (speak) {
             tts?.language = Locale("ru", "RU")
             tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "kysya_reply")
         }
+        return answer
     }
 
     override fun onInit(status: Int) {
@@ -117,14 +118,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
 @Composable
 private fun KysyaScreen(
-    onSend: (String, Boolean) -> Unit,
+    onSend: (String, Boolean) -> String,
     onMic: ((String) -> Unit) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
     var voiceReply by remember { mutableStateOf(true) }
     var listening by remember { mutableStateOf(false) }
     val messages = remember {
-        mutableStateListOf(ChatMessage("Привет! Я KYSYA AI. Пока я умею принимать текст и голос. Облачный интеллект подключим следующим этапом.", false))
+        mutableStateListOf(ChatMessage("Привет! Я KYSYA AI. Сейчас работаю офлайн: отвечаю на простые вопросы и выполняю безопасные команды Android. Локальную языковую модель подключим следующим этапом.", false))
     }
 
     MaterialTheme(
@@ -200,8 +201,7 @@ private fun KysyaScreen(
                             listening = false
                             if (spoken.isNotBlank()) {
                                 messages.add(ChatMessage(spoken, true))
-                                messages.add(ChatMessage("Я получила команду: «$spoken». Облачный ИИ подключим на следующем этапе.", false))
-                                onSend(spoken, voiceReply)
+                                messages.add(ChatMessage(onSend(spoken, voiceReply), false))
                             }
                         }
                         listening = true
@@ -214,8 +214,7 @@ private fun KysyaScreen(
                         val sent = input.trim()
                         if (sent.isNotEmpty()) {
                             messages.add(ChatMessage(sent, true))
-                            messages.add(ChatMessage("Я получила команду: «$sent». Облачный ИИ подключим на следующем этапе.", false))
-                            onSend(sent, voiceReply)
+                            messages.add(ChatMessage(onSend(sent, voiceReply), false))
                             input = ""
                         }
                     },
