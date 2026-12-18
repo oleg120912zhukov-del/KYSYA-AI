@@ -26,6 +26,37 @@ jobs:
           sed -i 's/return __android_log_is_loggable(prio, LOG_TAG, LOG_MIN_LEVEL);/return 1; \/\/ API-compatible logging fallback/' llama.cpp/examples/llama.android/lib/src/main/cpp/logging.h
           grep -q 'API-compatible logging fallback' llama.cpp/examples/llama.android/lib/src/main/cpp/logging.h
 
+      - name: Add native model load diagnostics
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path('llama.cpp/examples/llama.android/lib/src/main')
+          cpp = root / 'cpp/ai_chat.cpp'
+          s = cpp.read_text()
+          s = s.replace('static common_sampler                   * g_sampler;', 'static common_sampler                   * g_sampler;\nstatic std::string g_model_load_error;\n\nstatic void aichat_capture_log(enum ggml_log_level level, const char * text, void * user) {\n    aichat_android_log_callback(level, text, user);\n    if (level == GGML_LOG_LEVEL_ERROR && text) {\n        g_model_load_error.append(text);\n        if (g_model_load_error.size() > 3000) g_model_load_error.erase(0, g_model_load_error.size() - 3000);\n    }\n}')
+          s = s.replace('llama_log_set(aichat_android_log_callback, nullptr);', 'g_model_load_error.clear();\n    llama_log_set(aichat_capture_log, nullptr);')
+          s = s.replace('    llama_model_params model_params = llama_model_default_params();', '    g_model_load_error.clear();\n    llama_model_params model_params = llama_model_default_params();')
+          jni = '\\nextern "C"\\nJNIEXPORT jstring JNICALL\\nJava_com_arm_aichat_internal_InferenceEngineImpl_lastModelError(JNIEnv *env, jobject) {\\n    return env->NewStringUTF(g_model_load_error.c_str());\\n}\\n'
+          anchor = 'extern "C"\\nJNIEXPORT jint JNICALL\\nJava_com_arm_aichat_internal_InferenceEngineImpl_load'
+          if 'Java_com_arm_aichat_internal_InferenceEngineImpl_lastModelError' not in s:
+              if anchor not in s: raise SystemExit('JNI load function anchor not found')
+              s = s.replace(anchor, jni + '\\n' + anchor)
+          cpp.write_text(s)
+          api = root / 'java/com/arm/aichat/InferenceEngine.kt'
+          s = api.read_text()
+          if 'fun getLastModelError(): String' not in s:
+              s = s.replace('    fun cleanUp()', '    fun getLastModelError(): String\\n\\n    fun cleanUp()')
+          s = s.replace('class UnsupportedArchitectureException : Exception()', 'class UnsupportedArchitectureException(message: String = "Model load failed") : Exception(message)')
+          api.write_text(s)
+          impl = root / 'java/com/arm/aichat/internal/InferenceEngineImpl.kt'
+          s = impl.read_text()
+          if 'private external fun lastModelError(): String' not in s:
+              s = s.replace('    @FastNative\\n    private external fun prepare(): Int', '    @FastNative\\n    private external fun lastModelError(): String\\n\\n    @FastNative\\n    private external fun prepare(): Int')
+          if 'override fun getLastModelError()' not in s:
+              s = s.replace('    /**\\n     * Load the LLM', '    override fun getLastModelError(): String = lastModelError()\\n\\n    /**\\n     * Load the LLM')
+          s = s.replace('if (it != 0) throw UnsupportedArchitectureException()', 'if (it != 0) throw UnsupportedArchitectureException(getLastModelError().ifBlank { "llama.cpp не смог прочитать GGUF; подробности смотри в Android logcat." })')
+          impl.write_text(s)
+          PY
       - name: Configure llama.cpp Android library
         run: |
           cat > llama.cpp/examples/llama.android/lib/build.gradle.kts <<'EOF'
